@@ -1,0 +1,49 @@
+# Compila la APK de Fuji-chan en cada cambio y la publica como "Release".
+# La app comprueba esta página para avisar de que hay versión nueva.
+name: Compilar APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Número de versión
+        run: echo "BUILD_NUMBER=$((100 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
+      - name: Preparar la app web
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+      - name: Compilar APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "../Fuji-chan-1.0.${BUILD_NUMBER}.apk"
+      - name: Publicar versión
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ env.BUILD_NUMBER }}
+          name: Fuji-chan 1.0.${{ env.BUILD_NUMBER }}
+          body: |
+            Descarga el archivo **Fuji-chan-1.0.${{ env.BUILD_NUMBER }}.apk** de aquí abajo e instálalo en el móvil.
+            Si ya tienes Fuji-chan, se instala encima y conservas tu progreso.
+          files: Fuji-chan-1.0.${{ env.BUILD_NUMBER }}.apk
+          make_latest: true

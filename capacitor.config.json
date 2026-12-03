@@ -2,5 +2,13 @@
   "appId": "com.jjpineltorrea.fujichan",
   "appName": "Fuji-chan",
   "webDir": "www",
-  "android": { "backgroundColor": "#1cb0f6" }
+  "android": {
+    "backgroundColor": "#c9ecff"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
 }

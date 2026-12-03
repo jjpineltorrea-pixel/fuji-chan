@@ -7,8 +7,8 @@ android {
         applicationId "com.jjpineltorrea.fujichan"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode((System.getenv("BUILD_NUMBER") ?: "1") as Integer)
+        versionName "1.0." + (System.getenv("BUILD_NUMBER") ?: "0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +16,18 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        fuji {
+            storeFile file("fujichan.keystore")
+            storePassword "fujichan"
+            keyAlias "fujichan"
+            keyPassword "fujichan"
+        }
+    }
     buildTypes {
+        debug { signingConfig signingConfigs.fuji }
         release {
+            signingConfig signingConfigs.fuji
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
