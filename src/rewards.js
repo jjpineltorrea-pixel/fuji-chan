@@ -71,6 +71,7 @@ export const ACH = [
   { id: 'hiragana', icon: 'ん', es: 'Hiragana completo', en: 'Hiragana master', d: { es: 'Los 46 hiragana básicos', en: 'All 46 basic hiragana' }, test: () => hiraBasic.every((c) => (S.items[c]?.lv || 0) >= 1) },
   { id: 'phrases50', icon: '💬', es: 'Charlatán', en: 'Chatterbox', d: { es: '50 frases y palabras', en: '50 phrases and words' }, test: () => knownCount((id) => phraseIds.has(id)) >= 50 },
   { id: 'unit6', icon: '🎮', es: 'Otaku certificado', en: 'Certified otaku', d: { es: 'Llegar al final de Akihabara', en: 'Finish Akihabara' }, test: () => (S.units[6]?.done >= 4 || S.units[6]?.passed) },
+  { id: 'unit7', icon: '🗼', es: 'Puntual como un tren', en: 'Punctual as a train', d: { es: 'Terminar la Torre de Tokio', en: 'Finish Tokyo Tower' }, test: () => (S.units[7]?.done >= 5 || S.units[7]?.passed) },
   // Habilidad
   { id: 'perfect1', icon: '⭐', es: 'Sin fallos', en: 'Flawless', d: { es: 'Una lección perfecta', en: 'A perfect lesson' }, test: () => S.stats.perfect >= 1 },
   { id: 'perfect10', icon: '🌟', es: 'Perfeccionista', en: 'Perfectionist', d: { es: '10 lecciones perfectas', en: '10 perfect lessons' }, test: () => S.stats.perfect >= 10 },

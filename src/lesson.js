@@ -120,6 +120,7 @@ export async function runLesson({ mode, unitId, li = 0 }, onExit) {
   const total = queue.length;
   let done = 0, wrong = 0, right = 0;
   const failed = new Set();
+  const helpPen = new Map(); let usedHelp = false; // frases hechas con ayuda (pendientes de recuperar XP)
   const root = $('#app');
   root.innerHTML = `<div class="lesson">
     <header class="lhead"><button class="x" aria-label="close">✕</button><div class="pbar"><i></i></div></header>
@@ -145,6 +146,7 @@ export async function runLesson({ mode, unitId, li = 0 }, onExit) {
     if (item?.ids) item.ids.forEach((id) => grade(id, ok));
     else if (item?.id && mode !== 'exam') grade(item.id, ok);
     else if (item?.id && mode === 'exam') grade(item.id, ok);
+    if (ok && item?.wasHelped) helpPen.delete(item.id);
     if (ok) right++; else { wrong++; if (mode !== 'exam' && !item?.noRequeue) { failed.add(item); queue.push({ ...item, retry: true }); } }
   }
 
@@ -231,27 +233,109 @@ export async function runLesson({ mode, unitId, li = 0 }, onExit) {
     next();
   }
 
+  // Ordenar la frase: nunca se da la solución. Al fallar, lo bien colocado se queda en verde
+  // y aparecen pistas (oír despacio, colocar la siguiente palabra). Con ayuda da menos XP
+  // y la frase se repite; si luego la aciertas sola, recuperas esa XP.
   function tilesEx(item, it) {
     const ans = tokens(it.jp);
-    const extra = shuffle(ITEMS.filter((x) => x.kind !== 'kanji').flatMap((x) => tokens(get(x.id).jp)).filter((w) => !ans.includes(w))).filter((w, i, a) => a.indexOf(w) === i).slice(0, Math.min(3, 6 - ans.length + 2));
+    const roOf = tileRomaji();
+    const roA = it.ro.split(/\s+/).filter(Boolean);
+    if (roA.length === ans.length) ans.forEach((w, i) => { if (!roOf.has(w)) roOf.set(w, roA[i].replace(/[?!.,]/g, '')); });
+    const extra = tileDistractors(ans);
     const bank = shuffle([...ans, ...extra].map((w, i) => ({ w, i })));
-    ex.innerHTML = `<h2 class="q">${esc(t('q_tiles'))}</h2><div class="prompt">${esc(it.mean)}</div>
-      <div class="tline"></div><div class="tbank">${bank.map((b) => `<button class="tile" data-i="${b.i}">${esc(b.w)}</button>`).join('')}</div>`;
-    const line = $('.tline', ex);
-    const picked = [];
-    $$('.tbank .tile', ex).forEach((b) => b.onclick = () => {
-      if (b.classList.contains('used')) return;
-      b.classList.add('used'); sfx('tap'); say(b.textContent);
-      const c = document.createElement('button'); c.className = 'tile'; c.textContent = b.textContent;
-      c.onclick = () => { b.classList.remove('used'); c.remove(); picked.splice(picked.indexOf(c), 1); setReady(picked.length > 0); };
-      picked.push(c); line.appendChild(c); setReady(true);
-    });
-    go.onclick = () => {
-      const got = picked.map((c) => c.textContent).join(' ');
-      $$('.tile', ex).forEach((b) => (b.disabled = true));
-      finishEx(got === ans.join(' '), `<span class="ans-jp">${esc(it.jp)}</span> <span class="ans-ro">${esc(it.ro)}</span>`, item);
-      say(it.jp);
+    const tileHtml = (w, i) => {
+      const r = showRomaji(w) && roOf.get(w);
+      return `<button class="tile" data-i="${i}" data-w="${esc(w)}"><span>${esc(w)}</span>${r ? `<small>${esc(r)}</small>` : ''}</button>`;
     };
+    ex.innerHTML = `<h2 class="q">${esc(t('q_tiles'))}</h2><div class="prompt">${esc(it.mean)}</div>
+      <div class="tline"></div><div class="tbank">${bank.map((b) => tileHtml(b.w, b.i)).join('')}</div>
+      <div class="hintrow"></div>`;
+    const line = $('.tline', ex), hintRow = $('.hintrow', ex);
+    let picked = []; // [{c: botón en la línea, b: botón del banco, lock: bool}]
+    let fails = 0, helped = false, hints = 0, heardSlow = false;
+    const free = () => $$('.tbank .tile', ex).filter((b) => !b.classList.contains('used'));
+    const place = (b, lock = false) => {
+      if (cbar.classList.contains('bad')) { cbar.className = 'cbar'; fb.innerHTML = ''; }
+      b.classList.add('used'); sfx('tap'); say(b.dataset.w);
+      const c = b.cloneNode(true); c.classList.remove('used'); if (lock) c.classList.add('lock');
+      const e = { c, b, lock }; picked.push(e); line.appendChild(c);
+      c.onclick = () => { if (e.lock) return; b.classList.remove('used'); c.remove(); picked = picked.filter((x) => x !== e); setReady(picked.length > 0); };
+      setReady(true);
+    };
+    $$('.tbank .tile', ex).forEach((b) => (b.onclick = () => { if (!b.classList.contains('used')) place(b); }));
+    const lockedCount = () => picked.filter((e) => e.lock).length;
+    const clearLoose = () => { picked.filter((e) => !e.lock).forEach((e) => { e.b.classList.remove('used'); e.c.remove(); }); picked = picked.filter((e) => e.lock); };
+    const showHints = () => {
+      hintRow.innerHTML = `<button class="hint" id="h-slow">🐢 ${esc(t('hintListen'))}</button><button class="hint" id="h-word">💡 ${esc(t('hintWord'))}</button>`;
+      $('#h-slow', ex).onclick = () => { helped = true; heardSlow = true; hints++; say(it.jp, { slow: true }); };
+      $('#h-word', ex).onclick = () => {
+        helped = true; hints++;
+        clearLoose();
+        const need = ans[lockedCount()];
+        const b = free().find((x) => x.dataset.w === need);
+        if (b) place(b, true);
+        setReady(picked.length > 0);
+      };
+    };
+    go.onclick = () => {
+      const got = picked.map((e) => e.c.dataset.w);
+      if (got.join(' ') === ans.join(' ')) {
+        $$('.tile, .hint', ex).forEach((b) => (b.disabled = true));
+        say(it.jp);
+        if (!helped) return finishEx(true, '', item);
+        return finishHelped(item);
+      }
+      // Fallo: se quedan en verde las palabras bien colocadas desde el principio; el resto vuelve.
+      fails++; sfx('bad'); buzz('bad');
+      let k = 0; while (k < got.length && got[k] === ans[k]) k++;
+      picked.forEach((e, i) => { if (i < k) { e.lock = true; e.c.classList.add('lock'); } });
+      clearLoose();
+      ex.classList.remove('shake'); void ex.offsetWidth; ex.classList.add('shake');
+      cbar.className = 'cbar bad'; fb.innerHTML = `<b>${esc(t('wrong'))}</b><div>${esc(t(k ? 'tilesKeep' : 'tilesRetry'))}</div>`;
+      if (!hintRow.innerHTML) showHints();
+      setReady(picked.length > 0);
+    };
+  }
+
+  // Frase resuelta con ayuda: cuenta, pero da menos XP y se repite al final de la lección.
+  function finishHelped(item) {
+    cbar.className = 'cbar help';
+    fb.innerHTML = `<b>${esc(t('helpedOk'))}</b><div>${esc(t(item.retry ? 'helpedAgain' : 'helpedNote'))}</div>`;
+    sfx('ok'); buzz('ok');
+    go.disabled = false; go.textContent = t('cont'); go.onclick = next;
+    if (item.id) grade(item.id, false);
+    helpPen.set(item.id, true); usedHelp = true;
+    if (mode === 'exam') wrong++; else right++;
+    if (mode !== 'exam' && !item.retry) queue.push({ ...item, retry: true, wasHelped: true });
+  }
+
+  // Romaji de cada palabra (para las fichas), sacado de las frases ya vistas.
+  function tileRomaji() {
+    const m = new Map();
+    for (const id of learnedIds()) {
+      const x = get(id); if (!x || x.kind === 'kanji' || x.kind === 'kana') continue;
+      const a = tokens(x.jp), b = x.ro.split(/\s+/).filter(Boolean);
+      if (a.length === b.length) a.forEach((w, i) => { if (!m.has(w)) m.set(w, b[i].replace(/[?!.,]/g, '')); });
+    }
+    return m;
+  }
+  // Lo que ya ha estudiado: lo visto en repasos + esta unidad hasta la lección actual.
+  function learnedIds() {
+    const upto = mode === 'lesson' ? unit.lessons.slice(0, li + 1) : unit.lessons;
+    const cur = mode === 'review' ? [] : upto.flatMap((l) => l.n);
+    return [...new Set([...cur, ...Object.keys(S.items).filter((id) => !KANA[id])])];
+  }
+  // Palabras de relleno: solo de lo estudiado, y parecidas (partículas y palabras de la misma unidad).
+  function tileDistractors(ans) {
+    const PART = ['は', 'が', 'を', 'に', 'で', 'の', 'も', 'か', 'と', 'へ', 'ね', 'よ', 'です', 'ます'];
+    const words = [...new Set(learnedIds().flatMap((id) => { const x = get(id); return x && x.kind !== 'kanji' ? tokens(x.jp) : []; }))].filter((w) => !ans.includes(w));
+    const parts = shuffle(words.filter((w) => PART.includes(w)));
+    const near = shuffle(words.filter((w) => !PART.includes(w)));
+    const n = ans.length >= 5 ? 2 : 3;
+    const out = [];
+    if (parts.length) out.push(parts[0]);
+    for (const w of [...near, ...parts.slice(1)]) { if (out.length >= n) break; if (!out.includes(w)) out.push(w); }
+    return out;
   }
 
   function matchEx(item) {
@@ -347,15 +431,16 @@ export async function runLesson({ mode, unitId, li = 0 }, onExit) {
     stopListening();
     const answered = right + wrong;
     const acc = answered ? right / answered : 1;
-    const perfect = wrong === 0;
+    const perfect = wrong === 0 && !usedHelp;
+    const pen = 2 * helpPen.size; // XP que se pierde por frases hechas con ayuda y no recuperadas
     let xp = 0, passed = null;
     const prevLevel = level();
     if (mode === 'lesson') {
       const st = unitState(unit.id);
       S.units[unit.id] = { ...st, done: Math.max(st.done, li + 1) };
       S.stats.lessons++; if (perfect) S.stats.perfect++;
-      xp = 10 + (perfect ? 5 : 0);
-    } else if (mode === 'review') { S.stats.lessons++; if (perfect) S.stats.perfect++; xp = 8 + (perfect ? 4 : 0); }
+      xp = Math.max(5, 10 + (perfect ? 5 : 0) - pen);
+    } else if (mode === 'review') { S.stats.lessons++; if (perfect) S.stats.perfect++; xp = Math.max(4, 8 + (perfect ? 4 : 0) - pen); }
     else if (mode === 'exam') {
       passed = acc >= 0.8;
       if (passed) {

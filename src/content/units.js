@@ -108,6 +108,35 @@ export const ITEMS = [
   P('tanoshii', 'たのしい です', 'tanoshii desu', '¡Es divertido!', 'It\'s fun!', ['たのしい！', 'tanoshii!']),
   P('amarisuki', 'あまり すき じゃ ない です', 'amari suki ja nai desu', 'No me gusta mucho', 'I don\'t really like it', ['あんまり すき じゃ ない', 'anmari suki ja nai']),
   P('watashimo', 'わたし も です', 'watashi mo desu', 'Yo también', 'Me too', ['わたし も', 'watashi mo']),
+  // ---------- Unidad 7 · Torre de Tokio · Horas y días ----------
+  P('imananji', 'いま なんじ です か', 'ima nanji desu ka', '¿Qué hora es?', 'What time is it?', ['いま なんじ？', 'ima nanji?'],
+    { es: 'なんじ = "¿qué hora?". いま = ahora.', en: 'なんじ = "what time?". いま = now.' }),
+  P('sanji', 'さんじ です', 'sanji desu', 'Son las tres', 'It\'s three o\'clock', ['さんじ だよ', 'sanji da yo'],
+    { es: 'Número + じ = la hora: いちじ (1), にじ (2), さんじ (3)…', en: 'Number + じ = the time: いちじ (1), にじ (2), さんじ (3)…' }),
+  K('k_ji', '時', 'じ', 'ji', 'Hora (en relojes y horarios)', 'O\'clock (on clocks and timetables)'),
+  P('sanjihan', 'さんじ はん です', 'sanji han desu', 'Son las tres y media', 'It\'s half past three', ['さんじ はん だよ', 'sanji han da yo'],
+    { es: 'はん = y media. Se pone justo detrás de la hora.', en: 'はん = half past. It goes right after the hour.' }),
+  P('yoji', 'よじ です', 'yoji desu', 'Son las cuatro', 'It\'s four o\'clock', ['よじ だよ', 'yoji da yo'],
+    { es: 'Tres horas raras: よじ (4), しちじ (7) y くじ (9).', en: 'Three odd ones: よじ (4), しちじ (7) and くじ (9).' }),
+  P('gogoniji', 'ごご にじ です', 'gogo niji desu', 'Son las dos de la tarde', 'It\'s two in the afternoon', ['ごご にじ だよ', 'gogo niji da yo'],
+    { es: 'ごぜん = de la mañana, ごご = de la tarde. Van delante de la hora.', en: 'ごぜん = a.m., ごご = p.m. They go before the time.' }),
+  W('kyou', 'きょう', 'kyou', 'Hoy', 'Today'),
+  W('ashita', 'あした', 'ashita', 'Mañana', 'Tomorrow'),
+  W('kinou', 'きのう', 'kinou', 'Ayer', 'Yesterday'),
+  P('mataashita', 'また あした', 'mata ashita', '¡Hasta mañana!', 'See you tomorrow!', null,
+    { es: 'また = otra vez. Entre amigos también vale じゃあ また.', en: 'また = again. With friends you can also say じゃあ また.' }),
+  P('nanyoubi', 'きょう は なんようび です か', 'kyou wa nanyoubi desu ka', '¿Qué día es hoy?', 'What day is it today?', ['きょう なんようび？', 'kyou nanyoubi?'],
+    { es: 'ようび = día de la semana. なんようび = ¿qué día?', en: 'ようび = day of the week. なんようび = which day?' }),
+  P('kinyoubi', 'きょう は きんようび です', 'kyou wa kinyoubi desu', 'Hoy es viernes', 'Today is Friday', ['きょう は きんようび だよ', 'kyou wa kinyoubi da yo'],
+    { es: 'Lunes げつ, martes か, miércoles すい, jueves もく, viernes きん, sábado ど, domingo にち. Y detrás, ようび.', en: 'Mon げつ, Tue か, Wed すい, Thu もく, Fri きん, Sat ど, Sun にち. Then add ようび.' }),
+  P('doyoubi', 'どようび は やすみ です', 'doyoubi wa yasumi desu', 'El sábado tengo fiesta', 'I\'m off on Saturday', ['どようび は やすみ', 'doyoubi wa yasumi'],
+    { es: 'やすみ = descanso, día libre o vacaciones.', en: 'やすみ = a break, a day off or holidays.' }),
+  K('k_getsu', '月', 'げつ', 'getsu', 'Lunes (también mes y luna)', 'Monday (also month and moon)'),
+  K('k_kin', '金', 'きん', 'kin', 'Viernes (también oro y dinero)', 'Friday (also gold and money)'),
+  K('k_nichi', '日', 'にち', 'nichi', 'Domingo (también día y sol)', 'Sunday (also day and sun)'),
+  P('nanjini', 'なんじ に あいましょう か', 'nanji ni aimashou ka', '¿A qué hora quedamos?', 'What time shall we meet?', ['なんじ に あう？', 'nanji ni au?'],
+    { es: 'に marca el momento: しちじ に = a las siete. あいましょう = quedemos.', en: 'に marks the time: しちじ に = at seven. あいましょう = let\'s meet.' }),
+  P('shichijini', 'しちじ に あいましょう', 'shichiji ni aimashou', 'Quedamos a las siete', 'Let\'s meet at seven', ['しちじ に あおう', 'shichiji ni aou']),
 ];
 
 export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
@@ -120,6 +149,7 @@ export const NPC = {
   neko: { es: 'Neko del konbini', en: 'Konbini Cat', color: '#f2b880' },
   usagi: { es: 'Usagi revisora', en: 'Conductor Rabbit', color: '#e8e8f0' },
   panda: { es: 'Panda otaku', en: 'Otaku Panda', color: '#f5f5f5' },
+  kame: { es: 'Kame de la Torre', en: 'Tower Turtle', color: '#6fbf73' },
 };
 
 // Diálogos: el personaje dice algo y eliges la respuesta.
@@ -231,9 +261,28 @@ export const UNITS = [
       D('panda', 'わたし は アニメ が すき です！', 'watashi wa anime ga suki desu!', '¡A mí me gusta el anime!', 'I like anime!', 'watashimo', ['ikura', 'sumimasen']),
       D('panda', 'この ラーメン、どう？', 'kono raamen, dou?', '¿Qué tal este ramen?', 'How\'s this ramen?', 'oishii', ['tooi', 'eigo']),
     ] },
+  { id: 7, place: 'tokyotower', npc: 'kame',
+    title: { es: 'Horas y días', en: 'Time & days' },
+    lessons: [
+      { n: ['imananji', 'sanji', 'k_ji'], k: ['イ', 'ウ', 'エ', 'オ'],
+        card: { es: '¡Torre de Tokio! Aquí aprendes a decir la hora. Y seguimos con el katakana: las vocales que te faltan.', en: 'Tokyo Tower! Here you learn to tell the time. And more katakana: the vowels you still need.' } },
+      { n: ['sanjihan', 'yoji', 'gogoniji'], k: ['サ', 'シ', 'ス', 'セ', 'ソ'],
+        card: { es: 'Ojo con la シ (shi) y la ツ (tsu): se parecen mucho. La シ tiene las rayitas más tumbadas.', en: 'Careful with シ (shi) and ツ (tsu): they look alike. シ has flatter strokes.' } },
+      { n: ['kyou', 'ashita', 'kinou', 'mataashita'], k: ['タ', 'チ', 'ツ', 'テ', 'ト'],
+        card: { es: 'Hoy, mañana y ayer. Con また あした te despides como un japonés más.', en: 'Today, tomorrow and yesterday. With また あした you say bye like a local.' } },
+      { n: ['nanyoubi', 'kinyoubi', 'doyoubi', 'k_getsu', 'k_kin', 'k_nichi'], k: [],
+        card: { es: 'Los días de la semana se escriben con kanji: 月 (lunes), 金 (viernes), 日 (domingo)… Los verás en todos los horarios.', en: 'Days of the week are written in kanji: 月 (Mon), 金 (Fri), 日 (Sun)… You\'ll see them on every timetable.' } },
+      { n: ['nanjini', 'shichijini'], k: [],
+        card: { es: 'Última lección: quedar con alguien. Ya puedes decir a qué hora y qué día. ¡Plan hecho!', en: 'Last lesson: making plans. Now you can say what time and which day. Plan sorted!' } },
+    ],
+    dialogues: [
+      D('kame', 'いま なんじ です か？', 'ima nanji desu ka?', '¿Qué hora es?', 'What time is it?', 'sanjihan', ['kinou', 'doyoubi']),
+      D('kame', 'あした あいましょう！', 'ashita aimashou!', '¡Quedamos mañana!', 'Let\'s meet tomorrow!', 'nanjini', ['kinyoubi', 'gogoniji']),
+      D('kame', 'じゃあ、しちじ に！', 'jaa, shichiji ni!', '¡Pues a las siete!', 'Seven o\'clock, then!', 'mataashita', ['yoji', 'imananji']),
+    ] },
 ];
 
-// Mapa completo: 18 lugares de Japón. Las 6 primeras unidades son jugables en la v1.
+// Mapa completo: 18 lugares de Japón. Las 7 primeras unidades son jugables.
 export const PLACES = [
   { id: 'haneda', es: 'Aeropuerto de Haneda', en: 'Haneda Airport', tag: { es: 'Saludos', en: 'Greetings' } },
   { id: 'shibuya', es: 'Shibuya', en: 'Shibuya', tag: { es: 'Presentarte', en: 'Introductions' } },

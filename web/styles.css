@@ -140,7 +140,7 @@ small { font-weight: 700; color: var(--mute); }
 .sign span { font-size: 64px; }
 .tline { min-height: 64px; border-bottom: 2px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 0; align-content: flex-start; }
 .tbank { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
-.tile { padding: 10px 14px; border: 2px solid var(--line); border-radius: 14px; box-shadow: 0 3px 0 var(--line); background: var(--card); font-size: 20px; }
+.tile { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.15; padding: 10px 14px; border: 2px solid var(--line); border-radius: 14px; box-shadow: 0 3px 0 var(--line); background: var(--card); font-size: 20px; }
 .tile.used { background: var(--line); color: transparent; box-shadow: none; }
 .match { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .match > div { display: flex; flex-direction: column; gap: 10px; }
 .match .opt { font-size: 16px; min-height: 58px; } .match .opt.jpopt { font-size: 22px; font-family: var(--jp); }
@@ -243,3 +243,27 @@ input[type=range] { padding: 0; accent-color: var(--ct); background: none; borde
 .filebtn { position: relative; overflow: hidden; } .filebtn input { position: absolute; inset: 0; opacity: 0; }
 .about { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; }
 .about p { margin: 0; }
+
+/* Ordenar frases: romaji en la ficha, fichas fijadas, pistas y "con ayuda" */
+.tile small { font-family: var(--font, inherit); font-weight: 700; font-size: 12px; color: var(--mute); margin-top: 2px; }
+.tile.lock { border-color: var(--ok); background: var(--okbg); box-shadow: 0 3px 0 var(--ok); color: var(--okd); }
+.hintrow { display: flex; gap: 10px; justify-content: center; margin-top: 18px; }
+.hintrow:empty { display: none; }
+.hint { padding: 10px 16px; border-radius: 14px; border: 2px solid #ffc800; background: #fff6d1; color: #9a6b00; font-weight: 800; font-size: 15px; box-shadow: 0 3px 0 #e6b400; }
+:root[data-theme=dark] .hint { background: #3a3110; color: #ffd84d; }
+.cbar.help { background: #fff4cc; border-color: transparent; } .cbar.help .fb { color: #9a6b00; } .cbar.help .btn { background: #ffb800; box-shadow: 0 4px 0 #d99a00; }
+:root[data-theme=dark] .cbar.help { background: #3a3110; } :root[data-theme=dark] .cbar.help .fb { color: #ffd84d; }
+.ex.shake { animation: shake .35s; }
+
+/* Personajes v2: parpadeo, respiración y compañero que bota */
+.blink { transform-box: fill-box; transform-origin: center; animation: blink 4.6s infinite; }
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+.fuji .fbody { transform-box: fill-box; transform-origin: 50% 100%; animation: breathe 3.2s ease-in-out infinite; }
+@keyframes breathe { 50% { transform: scale(1.02, .985); } }
+.fuji .comp { transform-box: fill-box; transform-origin: 50% 100%; animation: hop 2.6s ease-in-out infinite; }
+@keyframes hop { 0%, 70%, 100% { transform: translateY(0); } 80% { transform: translateY(-7px); } 90% { transform: translateY(0) scale(1.04, .96); } }
+.npc { animation: sway 3s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes sway { 50% { transform: rotate(-3deg); } }
+.zz { animation: zz 2s ease-in-out infinite; } @keyframes zz { 50% { opacity: .4; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .blink, .fuji .fbody, .fuji .comp, .npc, .zz { animation: none; } }
+.tile.used small { visibility: hidden; }
