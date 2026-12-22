@@ -9,7 +9,7 @@ const dayNum = (s) => { const [y, m, d] = s.split('-').map(Number); return Math.
 export const fresh = () => ({
   v: 1, onboarded: false,
   profile: { lang: 'es', name: '', nameJp: '', nameRo: '', country: 'es', job: 'it', fujiName: 'Fuji-chan' },
-  settings: { color: 'sky', theme: 'auto', season: 'auto', goalMin: 10, sound: true, vibration: true, voice: -1, voiceRate: 0.9, speak: true, speakOffUntil: 0 },
+  settings: { color: 'sky', theme: 'auto', season: 'auto', goalMin: 10, sound: true, vibration: true, voice: -1, voiceRate: 0.9, speak: true, speakOffUntil: 0, photo: true },
   look: { skin: 'classic', acc: 'none', comp: 'none', face: 'happy' },
   xp: 0, streak: 0, bestStreak: 0, lastDay: null, dayXp: {},
   units: {}, // id -> { done: nº de lecciones hechas, passed: bool }
@@ -91,6 +91,7 @@ export const dueItems = () => Object.entries(S.items).filter(([, v]) => v.due <=
 export const known = (id) => (S.items[id]?.lv || 0) >= 3;
 
 // ---------- Unidades ----------
+export const stamps = () => Object.values(S.units).filter((u) => u.reto).length; // sellos de los retos finales
 export const unitState = (id) => S.units[id] || { done: 0, passed: false };
 export function unitDone(u) { const s = unitState(u.id); return s.passed || s.done >= u.lessons.length; }
 export function unitUnlocked(units, idx) { return idx === 0 || unitDone(units[idx - 1]); }

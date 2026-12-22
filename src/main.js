@@ -5,16 +5,17 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { Browser } from '@capacitor/browser';
-import { S, load, save, level, xpForLevel, liveStreak, todayXp, goalXp, dueItems, unitState, unitDone, unitUnlocked, replaceState, resetAll, known } from './store.js';
+import { S, load, save, level, xpForLevel, liveStreak, todayXp, goalXp, dueItems, unitState, unitDone, unitUnlocked, stamps, replaceState, resetAll, known } from './store.js';
 import { t, L, setLang, getLang } from './i18n.js';
 import { UNITS, PLACES, COUNTRIES, JOBS, TRIVIA, ITEMS } from './content/units.js';
 import { KANA, GOJUON, toKata } from './content/kana.js';
-import { COLORS, SKINS, ACCS, COMPS, FACES, ACH, unlocked, unlocksAt, checkAch } from './rewards.js';
+import { COLORS, SKINS, ACCS, COMPS, FACES, ACH, unlocked, unlocksAt, stampPrize, checkAch } from './rewards.js';
 import { fujiSVG, sceneSVG, seasonNow, PLACE_ICON, companionSVG, skyTop } from './art.js';
 import { get } from './content.js';
+import { PHOTOS } from './content/photos.js';
 import { runLesson } from './lesson.js';
 import { $, $$, esc, modal, toast, pick, closeModals } from './ui.js';
-import { say, listVoices, hasJapaneseVoice, installVoice } from './speech.js';
+import { say, srAvailable, listVoices, hasJapaneseVoice, installVoice } from './speech.js';
 import { romajiToKana } from './romaji.js';
 import { sfx, buzz, confetti } from './fx.js';
 
@@ -145,15 +146,20 @@ function renderHome() {
   const due = dueItems().length;
   const trivia = pick(TRIVIA[getLang()] || TRIVIA.es);
   const nextIdx = UNITS.findIndex((u) => !unitDone(u));
+  const here = PLACES[nextIdx < 0 ? UNITS.length - 1 : nextIdx]; // el sitio del mapa por el que vas
+  const mood = tx >= gx ? 'cheer' : S.look.face;
+  const photo = S.settings.photo && PHOTOS[here.id];
   shell(`
     <header class="stats">
       <div class="lvl"><b>${lvl}</b><span>${esc(t('level'))}</span><i style="--p:${Math.round(((xp - a) / (b - a)) * 100)}%"></i></div>
       <div class="streak ${st ? 'hot' : ''}">🔥 <b>${st}</b></div>
       <div class="goal"><span>${esc(t('todayGoal'))}</span><div class="gbar"><i style="width:${Math.min(100, Math.round((tx / gx) * 100))}%"></i></div><small>${tx}/${gx} XP</small></div>
     </header>
-    <section class="hero">${sceneSVG({ season: season(), lvl, look: look(), dark: isDark(), mood: tx >= gx ? 'cheer' : S.look.face })}
-      <div class="bubble-fuji"><b>${esc(S.profile.fujiName)}</b><span>${esc(trivia)}</span></div></section>
-    <button class="review-btn ${due ? '' : 'off'}" id="rev"><span>🔁 ${esc(t('review'))}</span><small>${due ? `${due} · ${esc(t('reviewDesc'))}` : esc(t('noReview'))}</small></button>
+    <section class="hero ${photo ? 'photo' : ''}">${photo ? `<img class="ph" src="photos/${here.id}.jpg" alt=""><div class="ph-fuji">${fujiSVG({ ...look(), mood, size: 172 })}</div>`
+      : sceneSVG({ season: season(), lvl, look: look(), dark: isDark(), mood })}
+      <div class="bubble-fuji"><b>${esc(S.profile.fujiName)}<i>📍 ${esc(L(here))}</i></b><span>${esc(trivia)}</span></div></section>
+    <div class="duo"><button class="review-btn ${due ? '' : 'off'}" id="rev"><span>🔁 ${esc(t('review'))}${due ? ` (${due})` : ''}</span><small>${esc(t(due ? 'reviewDesc' : 'noReview'))}</small></button>
+    <button class="review-btn" id="talk"><span>🎤 ${esc(t('talk'))}</span><small>${esc(t('talkDesc'))}</small></button></div>
     <h2 class="map-title">${esc(t('mapTitle'))}</h2>
     <div class="map">${PLACES.map((pl, i) => {
       const u = UNITS[i];
@@ -164,10 +170,14 @@ function renderHome() {
       const prog = u ? Math.min(st2.done, u.lessons.length) : 0;
       const cls = !playable ? 'soon' : doneU ? 'done' : open ? 'open' : 'locked';
       return `<button class="node ${cls} ${i === nextIdx ? 'next' : ''} ${i % 2 ? 'r' : 'l'}" data-u="${i}">
-        <span class="disc">${PLACE_ICON[pl.id]}${i === nextIdx ? `<span class="me">${fujiSVG({ ...look(), mood: 'happy', size: 46 })}</span>` : ''}</span>
+        <span class="disc">${PLACE_ICON[pl.id]}${i === nextIdx ? `<span class="me">${fujiSVG({ ...look(), mood: 'happy', size: 46 })}</span>` : ''}${st2?.reto ? '<span class="medal">🏅</span>' : ''}</span>
         <span class="nlabel"><b>${esc(L(pl))}</b><small>${esc(L(pl.tag))}${playable ? ` · ${prog}/${u.lessons.length}` : ` · ${esc(t('soon'))}`}</small></span></button>`;
     }).join('')}</div>`, 'home');
   $('#rev').onclick = () => { if (due) startLesson({ mode: 'review', unitId: 1 }); else toast(t('noReview')); };
+  $('#talk').onclick = async () => {
+    if (!(await srAvailable())) return toast(t('micMissing'));
+    S.settings.speakOffUntil = 0; startLesson({ mode: 'talk', unitId: 1 });
+  };
   $$('.node').forEach((n) => n.onclick = () => {
     const i = +n.dataset.u;
     if (!UNITS[i]) return toast(t('soon'));
@@ -183,7 +193,9 @@ function unitSheet(i) {
   const m = document.createElement('div');
   m.className = 'modal-bg sheet-bg';
   m.innerHTML = `<div class="sheet"><div class="grab"></div>
+    ${S.settings.photo && PHOTOS[pl.id] ? `<img class="sheet-ph" src="photos/${pl.id}.jpg" alt="">` : ''}
     <div class="sheet-head"><span class="disc big">${PLACE_ICON[pl.id]}</span><div><small>${esc(t('unit'))} ${u.id} · ${esc(L(pl))}</small><h2>${esc(L(u.title))}</h2></div></div>
+    ${unitDone(u) ? `<button class="reto ${st.reto ? 'got' : ''}" id="reto"><span class="ri">${st.reto ? '🏅' : '🏮'}</span><span><b>${esc(t('retoT'))}</b><small>${esc(t(st.reto ? 'retoAgain' : 'retoDesc'))}</small></span></button>` : ''}
     <div class="lessons">${u.lessons.map((l, li) => {
       const can = open && li <= st.done || st.passed;
       const dn = li < st.done || st.passed;
@@ -201,6 +213,7 @@ function unitSheet(i) {
     const r = e.target.closest('.lrow');
     if (r && !r.classList.contains('locked')) { close(); startLesson({ mode: 'lesson', unitId: u.id, li: +r.dataset.li }); }
     else if (r) toast(t('locked'));
+    if (e.target.closest('#reto')) { close(); startLesson({ mode: 'reto', unitId: u.id }); }
     if (e.target.closest('#exam')) { if (!open) return toast(t('locked')); close(); startLesson({ mode: 'exam', unitId: u.id }); }
   };
 }
@@ -220,8 +233,8 @@ function startLesson(opts) {
 async function results(res) {
   const lvl = level();
   const ach = checkAch(); save();
-  const title = res.mode === 'exam' ? (res.passed ? t('examPass') : t('examFail')) : res.perfect ? t('perfect') : t('lessonDone');
-  const good = res.mode !== 'exam' || res.passed;
+  const title = res.mode === 'talk' ? t('talkDone') : res.mode === 'reto' ? (res.passed ? t('retoPass') : t('retoFail')) : res.mode === 'exam' ? (res.passed ? t('examPass') : t('examFail')) : res.perfect ? t('perfect') : t('lessonDone');
+  const good = (res.mode !== 'exam' && res.mode !== 'reto') || res.passed;
   sfx(good ? 'win' : 'bad'); buzz(good ? 'win' : 'bad');
   app().innerHTML = `<div class="results">${fujiSVG({ ...look(), mood: good ? 'cheer' : 'sad', size: 200, cls: good ? 'dance' : '' })}
     <h1>${esc(title)}</h1>
@@ -230,6 +243,7 @@ async function results(res) {
     <button class="btn big wide" id="ok">${esc(t('cont'))}</button></div>`;
   if (good) confetti();
   await new Promise((r) => ($('#ok').onclick = r));
+  if (res.first) await stampPopup(res.unitId);
   if (lvl > res.prevLevel) for (let L2 = res.prevLevel + 1; L2 <= lvl; L2++) await levelUp(L2);
   for (const a of ach) await achPopup(a);
 }
@@ -241,6 +255,14 @@ async function levelUp(L2) {
   await modal(`<div class="celebrate">${fujiSVG({ ...look(), mood: 'cheer', size: 170, cls: 'dance' })}<h1>${esc(t('levelUp'))}</h1><div class="big-num">${L2}</div>
     ${items ? `<h3>${esc(t('unlocked'))}</h3><ul class="unl">${items}</ul>` : ''}</div>`, [{ label: t('cont'), value: true, cls: 'btn big' }], { cls: 'full' });
 }
+const stampHTML = (i, got = true) => `<div class="stamp ${got ? 'got' : ''}" style="--r:${[-8, 5, -3, 9, -6][i % 5]}deg"><span>${got ? PLACE_ICON[PLACES[i].id] : '?'}</span><small>${esc(L(PLACES[i]).split(' · ')[0])}</small></div>`;
+// Sello nuevo al superar el reto final de una unidad (y premio para el Fuji cuando toca).
+async function stampPopup(unitId) {
+  sfx('win'); confetti(document.body, 90);
+  const pz = stampPrize(stamps());
+  await modal(`<div class="celebrate"><div class="stamp-big">${stampHTML(unitId - 1)}</div><h3>${esc(t('stampNew'))}</h3><h1>${esc(L(PLACES[unitId - 1]))}</h1>
+    ${pz ? `<h3>${esc(t('prize'))} ${esc(L(pz))}</h3>${fujiSVG({ ...look(), acc: pz.id, mood: 'cheer', size: 150, cls: 'dance' })}` : ''}</div>`, [{ label: t('cont'), value: true, cls: 'btn big' }], { cls: 'full' });
+}
 async function achPopup(a) {
   sfx('win'); confetti(document.body, 60);
   await modal(`<div class="celebrate"><div class="ach-big">${a.icon}</div><h3>${esc(t('newAch'))}</h3><h1>${esc(L(a))}</h1><p>${esc(L(a.d))}</p></div>`, [{ label: t('cont'), value: true, cls: 'btn big' }], { cls: 'full' });
@@ -249,23 +271,26 @@ async function achPopup(a) {
 // ---------- Mi Fuji: personalizar + logros ----------
 function renderMe() {
   const lvl = level();
+  const needs = (x) => (x.st ? `${x.st} 🏮` : `${t('unlocksAt')} ${x.lv}`);
   const sec = (title, list, key, kind) => `<h3>${esc(title)}</h3><div class="swatches">${list.map((x) => {
-    const ok = lvl >= x.lv;
+    const ok = unlocked(x);
     const on = S.look[key] === x.id;
     const prev = kind === 'comp' ? (x.id === 'none' ? '—' : `<svg viewBox="0 0 100 100" width="46">${companionSVG(x.id)}</svg>`)
       : fujiSVG({ ...look(), [key]: x.id, size: 58 });
-    return `<button class="sw ${on ? 'on' : ''} ${ok ? '' : 'locked'}" data-k="${key}" data-v="${x.id}">${prev}<small>${ok ? esc(L(x)) : `🔒 ${esc(t('unlocksAt'))} ${x.lv}`}</small></button>`;
+    return `<button class="sw ${on ? 'on' : ''} ${ok ? '' : 'locked'}" data-k="${key}" data-v="${x.id}">${prev}<small>${ok ? esc(L(x)) : `🔒 ${esc(needs(x))}`}</small></button>`;
   }).join('')}</div>`;
   shell(`<header class="page-h"><h1>${esc(t('me'))}</h1></header>
     <div class="me-fuji">${fujiSVG({ ...look(), mood: S.look.face, size: 190, cls: 'bounce' })}
       <div class="fname"><input id="fname" value="${esc(S.profile.fujiName)}"><small>${esc(t('level'))} ${lvl} · ${S.xp} XP</small></div></div>
     <h2>${esc(t('customize'))}</h2>
     ${sec(t('face'), FACES, 'face')}${sec(t('accessory'), ACCS, 'acc')}${sec(t('skin'), SKINS, 'skin')}${sec(t('companion'), COMPS, 'comp', 'comp')}
+    <h2>${esc(t('stampBook'))}</h2><p class="muted">${stamps()}/${UNITS.length} ${esc(t('stampsN'))}. ${esc(t('stampHint'))}</p>
+    <div class="stamps">${UNITS.map((u, i) => stampHTML(i, !!unitState(u.id).reto)).join('')}</div>
     <h2>${esc(t('achievements'))}</h2>
     <div class="achs">${ACH.map((a) => `<div class="ach ${S.ach[a.id] ? 'got' : ''}"><span class="ai">${a.icon}</span><b>${esc(L(a))}</b><small>${esc(L(a.d))}</small></div>`).join('')}</div>`, 'me');
   $('#fname').onchange = (e) => { S.profile.fujiName = e.target.value || 'Fuji-chan'; save(); };
   $$('.sw').forEach((b) => b.onclick = () => {
-    if (b.classList.contains('locked')) return toast(`${t('unlocksAt')} ${[...FACES, ...ACCS, ...SKINS, ...COMPS].find((x) => x.id === b.dataset.v)?.lv}`);
+    if (b.classList.contains('locked')) return toast(needs({ face: FACES, acc: ACCS, skin: SKINS, comp: COMPS }[b.dataset.k].find((x) => x.id === b.dataset.v)));
     S.look[b.dataset.k] = b.dataset.v; save(); sfx('tap'); renderMe();
   });
 }
@@ -299,6 +324,7 @@ async function renderSettings() {
     <section class="set"><h3>${esc(t('color'))}</h3><div class="colors">${COLORS.map((c) => `<button class="col ${s.color === c.id ? 'on' : ''}" data-col="${c.id}" style="--cc:${c.hex}"><i></i><small>${esc(L(c))}</small></button>`).join('')}</div>
       <label>${esc(t('theme'))}<select id="theme">${opt('auto', s.theme, t('auto'))}${opt('light', s.theme, t('light'))}${opt('dark', s.theme, t('dark'))}</select></label>
       <label>${esc(t('season'))}<select id="season">${opt('auto', s.season, t('seasonAuto'))}${['spring', 'summer', 'autumn', 'winter'].map((x) => opt(x, s.season, t(x))).join('')}</select></label>
+      <label class="tog">${esc(t('photoBg'))}<input type="checkbox" id="photo" ${s.photo ? 'checked' : ''}></label>
       <label>${esc(t('goal'))}<select id="goal">${[5, 10, 15].map((m) => opt(m, s.goalMin, `${m} ${t('min')}`)).join('')}</select></label></section>
     <section class="set"><h3>${esc(t('sound'))} · ${esc(t('voice'))}</h3>
       <label class="tog">${esc(t('sound'))}<input type="checkbox" id="snd" ${s.sound ? 'checked' : ''}></label>
@@ -317,6 +343,7 @@ async function renderSettings() {
       <label class="btn ghost wide filebtn">⬇️ ${esc(t('import'))}<input type="file" id="imp" accept="application/json,.json"></label></section>
     <section class="set"><h3>${esc(t('about'))}</h3>
       <div class="about">${fujiSVG({ ...look(), size: 80 })}<p>${esc(t('dedication'))}</p><small>${esc(t('version'))} ${esc(VERSION)}</small></div>
+      <button class="btn ghost wide" id="creds">📷 ${esc(t('photoCredits'))}</button>
       <button class="btn ghost wide" id="upd">🔄 ${esc(t('update'))}</button>
       <button class="btn danger wide" id="reset">${esc(t('reset'))}</button></section>`, 'settings');
   const on = (id, ev, fn) => { const e = $('#' + id); if (e) e[ev] = fn; };
@@ -338,6 +365,8 @@ async function renderSettings() {
   on('job', 'onchange', (e) => { p.job = e.target.value; save(); });
   on('exp', 'onclick', exportBackup);
   on('imp', 'onchange', importBackup);
+  on('photo', 'onchange', (e) => { s.photo = e.target.checked; save(); });
+  on('creds', 'onclick', () => modal(`<h2>${esc(t('photoCredits'))}</h2><div class="creds">${PLACES.filter((p2) => PHOTOS[p2.id]).map((p2) => { const c = PHOTOS[p2.id]; return `<p><b>${esc(L(p2))}</b><br><a href="${esc(c.page)}" target="_blank">${esc(c.title)}</a><br>${esc(c.author)}, <a href="${esc(c.licurl)}" target="_blank">${esc(c.lic)}</a></p>`; }).join('')}<p>${esc(t('photoNote'))}</p></div>`, [{ label: t('close'), value: true }]));
   on('upd', 'onclick', () => checkUpdate(false));
   on('reset', 'onclick', async () => {
     if (await modal(`<p>${esc(t('resetConfirm'))}</p>`, [{ label: t('cancel'), value: false, cls: 'btn ghost' }, { label: t('reset'), value: true, cls: 'btn danger' }])) { resetAll(); location.reload(); }

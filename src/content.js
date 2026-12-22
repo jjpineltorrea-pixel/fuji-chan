@@ -21,8 +21,9 @@ export function get(id) {
     const k = KANA[id];
     return { id, kind: 'kana', jp: k.char, ro: k.romaji, mean: k.romaji, tip: L(k.tip), script: k.script };
   }
-  const it = ITEM[id];
+  let it = ITEM[id];
   if (!it) return null;
+  if (it.byJob?.[S.profile.job]) it = it.byJob[S.profile.job]; // frases que cambian según el trabajo
   const v = vars();
   const r = { id, kind: it.kind, jp: fill(it.jp, v), ro: fill(it.ro, v), mean: fill(getLang() === 'en' ? it.en : it.es, v), note: it.n ? L(it.n) : '' };
   if (it.kind === 'kanji') r.char = it.char;
@@ -40,3 +41,6 @@ export function showRomaji(jp) {
 export const UNIT_OF = {};
 UNITS.forEach((u) => u.lessons.forEach((l) => { l.n.forEach((id) => (UNIT_OF[id] = u.id)); l.k.forEach((ch) => (UNIT_OF[ch] = u.id)); }));
 export const allLessonItems = (u) => u.lessons.flatMap((l) => [...l.k, ...l.n]);
+
+// Diálogo con la versión del trabajo del usuario, si la tiene.
+export const forJob = (d) => (d.byJob?.[S.profile.job] ? { ...d, ...d.byJob[S.profile.job] } : d);

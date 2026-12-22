@@ -1,7 +1,7 @@
 // Desbloqueos por nivel y logros.
-import { S, level, liveStreak } from './store.js';
+import { S, level, liveStreak, stamps } from './store.js';
 import { ITEMS } from './content/units.js';
-import { KANA } from './content/kana.js';
+import { KANA, toKata } from './content/kana.js';
 
 export const COLORS = [
   { id: 'sky', hex: '#1cb0f6', dark: '#1899d6', lt: '#49c0f8', es: 'Azul Fuji', en: 'Fuji Blue' },
@@ -24,6 +24,11 @@ export const ACCS = [
   { id: 'shades', lv: 5, es: 'Gafas de sol', en: 'Sunglasses' },
   { id: 'winter', lv: 9, es: 'Bufanda y gorro', en: 'Scarf & hat' },
   { id: 'crown', lv: 16, es: 'Corona', en: 'Crown' },
+  // Premios de los retos finales: st = sellos necesarios.
+  { id: 'flower', st: 1, es: 'Flor de sakura', en: 'Sakura flower' },
+  { id: 'phones', st: 3, es: 'Cascos', en: 'Headphones' },
+  { id: 'kasa', st: 6, es: 'Sombrero de paja', en: 'Straw hat' },
+  { id: 'kabuto', st: 10, es: 'Casco samurái', en: 'Samurai helmet' },
 ];
 export const COMPS = [
   { id: 'none', lv: 1, es: 'Ninguno', en: 'None' },
@@ -45,7 +50,8 @@ export const DECOR = [
   { id: 'lanterns', lv: 13 }, { id: 'bridge', lv: 16 }, { id: 'shinkansen', lv: 20 },
 ];
 
-export const unlocked = (x) => level() >= x.lv;
+export const unlocked = (x) => (x.st ? stamps() >= x.st : level() >= x.lv);
+export const stampPrize = (n) => ACCS.find((x) => x.st === n);
 // Todo lo que se desbloquea exactamente en el nivel L (para la celebración).
 export function unlocksAt(L) {
   const out = [];
@@ -72,6 +78,12 @@ export const ACH = [
   { id: 'phrases50', icon: '💬', es: 'Charlatán', en: 'Chatterbox', d: { es: '50 frases y palabras', en: '50 phrases and words' }, test: () => knownCount((id) => phraseIds.has(id)) >= 50 },
   { id: 'unit6', icon: '🎮', es: 'Otaku certificado', en: 'Certified otaku', d: { es: 'Llegar al final de Akihabara', en: 'Finish Akihabara' }, test: () => (S.units[6]?.done >= 4 || S.units[6]?.passed) },
   { id: 'unit7', icon: '🗼', es: 'Puntual como un tren', en: 'Punctual as a train', d: { es: 'Terminar la Torre de Tokio', en: 'Finish Tokyo Tower' }, test: () => (S.units[7]?.done >= 5 || S.units[7]?.passed) },
+  { id: 'unit8', icon: '🏘️', es: 'Buen vecino', en: 'Good neighbour', d: { es: 'Terminar Tu barrio', en: 'Finish Your neighbourhood' }, test: () => (S.units[8]?.done >= 5 || S.units[8]?.passed) },
+  { id: 'unit9', icon: '💼', es: 'おつかれさま', en: 'おつかれさま', d: { es: 'Terminar Oficina o colegio', en: 'Finish Office or school' }, test: () => (S.units[9]?.done >= 5 || S.units[9]?.passed) },
+  { id: 'unit10', icon: '☔', es: 'Pronóstico: éxito', en: 'Outlook: bright', d: { es: 'Terminar Kamakura', en: 'Finish Kamakura' }, test: () => (S.units[10]?.done >= 5 || S.units[10]?.passed) },
+  { id: 'katakana', icon: 'ン', es: 'Katakana completo', en: 'Katakana master', d: { es: 'Los 45 katakana básicos', en: 'All 45 basic katakana' }, test: () => hiraBasic.filter((c) => c !== 'を').every((c) => (S.items[toKata(c)]?.lv || 0) >= 1) },
+  { id: 'reto1', icon: '🏮', es: 'Primer reto', en: 'First challenge', d: { es: 'Supera un reto final', en: 'Pass a final challenge' }, test: () => stamps() >= 1 },
+  { id: 'reto5', icon: '📮', es: 'Coleccionista', en: 'Collector', d: { es: '5 sellos de reto', en: '5 challenge stamps' }, test: () => stamps() >= 5 },
   // Habilidad
   { id: 'perfect1', icon: '⭐', es: 'Sin fallos', en: 'Flawless', d: { es: 'Una lección perfecta', en: 'A perfect lesson' }, test: () => S.stats.perfect >= 1 },
   { id: 'perfect10', icon: '🌟', es: 'Perfeccionista', en: 'Perfectionist', d: { es: '10 lecciones perfectas', en: '10 perfect lessons' }, test: () => S.stats.perfect >= 10 },

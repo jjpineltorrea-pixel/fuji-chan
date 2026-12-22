@@ -1,21 +1,27 @@
 // Motor de lecciones: genera ejercicios, corrige y actualiza el progreso.
 import { UNITS } from './content/units.js';
 import { KANA } from './content/kana.js';
-import { get, showRomaji, allLessonItems } from './content.js';
+import { get, showRomaji, allLessonItems, forJob } from './content.js';
 import { S, save, seen, grade, dueItems, addXp, level, unitState } from './store.js';
 import { t, L } from './i18n.js';
 import { $, $$, esc, shuffle, pick, modal, toast } from './ui.js';
 import { say, listen, srAvailable, stopListening } from './speech.js';
-import { romajiToKana, normRo, normJp, similarity, asrToKana } from './romaji.js';
+import { romajiToKana, normRo, similarity, speechScore } from './romaji.js';
 import { sfx, buzz } from './fx.js';
 import { fujiSVG, npcSVG } from './art.js';
-import { ITEMS } from './content/units.js';
+import { ITEMS, NPC } from './content/units.js';
 
 let SR_OK = null;
 const speakOn = () => S.settings.speak && Date.now() > (S.settings.speakOffUntil || 0) && SR_OK;
 const tokens = (jp) => jp.split(/\s+/).filter(Boolean);
 
 // ---------------- Generación ----------------
+// Decir de memoria: solo frases y palabras con cuerpo (un "ni" suelto el móvil no lo pilla).
+const canRecall = (it) => ['phrase', 'word'].includes(it.kind) && it.jp.replace(/\s/g, '').length >= 3;
+const speakable = (id) => { const it = get(id); return !!it && ['phrase', 'word'].includes(it.kind) && it.jp.replace(/\s/g, '').length >= 2; };
+// Si no se puede hablar, cada ejercicio de voz tiene su versión sin micro.
+const SILENT = { speak: 'listen', speakMean: 'sayChoose', speakReply: 'dialog' };
+const silent = (e) => (SILENT[e.type] ? { ...e, type: SILENT[e.type] } : e);
 function typesFor(id) {
   const it = get(id);
   if (!it) return [];
@@ -23,7 +29,7 @@ function typesFor(id) {
   if (it.kind === 'kanji') return ['kanjiMean', 'kanjiRead'];
   const ts = ['meaning', 'listen', 'sayChoose'];
   if (it.kind === 'phrase' && tokens(it.jp).length >= 2) ts.push('tiles', 'tiles');
-  if (speakOn()) ts.push('speak');
+  if (speakOn()) { ts.push('speak', 'speak'); if (canRecall(it)) ts.push('speakMean', 'speakMean'); }
   if (it.ro.replace(/\s/g, '').length <= 22) ts.push('type');
   return ts;
 }
@@ -44,6 +50,7 @@ function build(mode, unit, li) {
   if (mode === 'lesson') {
     const les = unit.lessons[li];
     const fresh = [...les.k, ...les.n];
+    if (les.card) out.push({ type: 'card', id: null, card: les.card, npc: unit.npc });
     for (const ch of les.k) { add('introKana', ch); if (ch !== 'ー') add('kanaRo', ch); }
     for (const id of les.n) {
       const it = get(id);
@@ -53,7 +60,7 @@ function build(mode, unit, li) {
     const earlier = unit.lessons.slice(0, li).flatMap((l) => [...l.k, ...l.n]);
     const due = dueItems().filter((id) => !fresh.includes(id)).slice(0, 3);
     const pool = [...fresh, ...fresh, ...earlier, ...due];
-    const practiced = out.filter((e) => !e.type.startsWith('intro')).length;
+    const practiced = out.filter((e) => !e.type.startsWith('intro') && e.type !== 'card').length;
     mixFrom(pool, Math.max(12 - practiced, 5));
     const phr = [...fresh, ...earlier].filter((id) => ['phrase', 'word'].includes(get(id).kind));
     const kn = [...fresh, ...earlier].filter((id) => KANA[id] && id !== 'ー');
@@ -61,7 +68,17 @@ function build(mode, unit, li) {
     else if (phr.length >= 4) out.splice(out.length - 2, 0, { type: 'match', ids: shuffle(phr).slice(0, 4), pairKind: 'phrase' });
     const known = new Set([...fresh, ...earlier]);
     const dls = unit.dialogues.filter((d) => known.has(d.ok));
-    if (dls.length && li > 0) out.splice(out.length - 1, 0, { type: 'dialog', d: pick(dls), id: null });
+    if (dls.length && li > 0) out.splice(out.length - 1, 0, { type: speakOn() ? pick(['dialog', 'speakReply']) : 'dialog', d: forJob(pick(dls)), id: null });
+    // Cada lección lleva al menos cuatro ejercicios de hablar: dos leyendo y dos de memoria.
+    if (speakOn()) {
+      const from = out.map((e) => e.type.startsWith('intro')).lastIndexOf(true) + 1; // siempre después de haber visto las frases
+      const has = (ty) => out.filter((e) => e.type === ty).map((e) => e.id);
+      const cand = shuffle(les.n.filter(speakable)).concat(shuffle(earlier.filter(speakable)));
+      for (const [ty, ids] of [['speak', cand], ['speakMean', cand.filter((id) => canRecall(get(id)))]]) {
+        const got = has(ty);
+        for (const id of ids) { if (got.length >= 2) break; if (got.includes(id)) continue; got.push(id); out.splice(from + Math.ceil((out.length - from) * Math.random()), 0, { type: ty, id }); }
+      }
+    }
   } else if (mode === 'review') {
     const pool = dueItems().slice(0, 12);
     if (!pool.length) return [];
@@ -71,6 +88,25 @@ function build(mode, unit, li) {
     const srWas = SR_OK; SR_OK = false; // el examen no pide hablar
     mixFrom(pool, 15);
     SR_OK = srWas;
+  } else if (mode === 'talk') {
+    // Práctica de hablar: 10 ejercicios con lo ya aprendido, primero lo que peor llevas.
+    const pool = Object.keys(S.items).filter(speakable).sort((a, b) => (S.items[a].lv + Math.random() * 2) - (S.items[b].lv + Math.random() * 2)).slice(0, 9);
+    pool.forEach((id, i) => add(i % 2 && canRecall(get(id)) ? 'speakMean' : 'speak', id));
+    const dls = UNITS.filter((u) => u.lessons.some((l) => l.n.some((id) => S.items[id]))).flatMap((u) => u.dialogues).filter((d) => S.items[d.ok]);
+    if (dls.length) out.push({ type: 'speakReply', d: forJob(pick(dls)), id: null });
+  } else if (mode === 'reto') {
+    // Reto final: solo frases de esta unidad. Leer en voz alta, decir de memoria y charlar con el personaje.
+    const ph = shuffle(unit.lessons.flatMap((l) => l.n).filter(speakable));
+    const long = ph.filter((id) => canRecall(get(id)));
+    const read = ph.slice(0, 3);
+    const rec = long.filter((id) => !read.includes(id)).slice(0, 3);
+    out.push({ type: 'card', id: null, reto: true, npc: unit.npc });
+    read.forEach((id) => add('speak', id));
+    const tl = shuffle(ph.filter((id) => get(id).kind === 'phrase' && tokens(get(id).jp).length >= 2)).slice(0, 1);
+    tl.forEach((id) => add('tiles', id));
+    rec.forEach((id) => add('speakMean', id));
+    shuffle(unit.dialogues).slice(0, 3).forEach((d) => out.push({ type: 'speakReply', d: forJob(d), id: null }));
+    if (!speakOn()) return out.map(silent);
   }
   return out;
 }
@@ -116,8 +152,9 @@ export async function runLesson({ mode, unitId, li = 0 }, onExit) {
   if (SR_OK === null) SR_OK = await srAvailable();
   const unit = UNITS.find((u) => u.id === unitId) || UNITS[0];
   const queue = build(mode, unit, li);
-  if (!queue.length) { toast(t('noReview')); return onExit(null); }
+  if (!queue.length) { toast(t(mode === 'talk' ? 'talkEmpty' : 'noReview')); return onExit(null); }
   const total = queue.length;
+  const noRetry = mode === 'exam' || mode === 'reto'; // en exámenes no se repiten los fallos
   let done = 0, wrong = 0, right = 0;
   const failed = new Set();
   const helpPen = new Map(); let usedHelp = false; // frases hechas con ayuda (pendientes de recuperar XP)
@@ -147,7 +184,7 @@ export async function runLesson({ mode, unitId, li = 0 }, onExit) {
     else if (item?.id && mode !== 'exam') grade(item.id, ok);
     else if (item?.id && mode === 'exam') grade(item.id, ok);
     if (ok && item?.wasHelped) helpPen.delete(item.id);
-    if (ok) right++; else { wrong++; if (mode !== 'exam' && !item?.noRequeue) { failed.add(item); queue.push({ ...item, retry: true }); } }
+    if (ok) right++; else { wrong++; if (!noRetry && !item?.noRequeue) { failed.add(item); queue.push({ ...item, retry: true }); } }
   }
 
   function next() {
@@ -174,6 +211,13 @@ export async function runLesson({ mode, unitId, li = 0 }, onExit) {
     };
     const ansJp = (x) => `<span class="ans-jp">${esc(x.jp)}</span> <span class="ans-ro">${esc(x.ro)}</span> · ${esc(x.mean)}`;
 
+    if (T === 'card') {
+      const npcName = L(NPC[item.npc]);
+      ex.innerHTML = item.reto
+        ? `<div class="intro lesson-card"><div class="lc-npc">${npcSVG(item.npc, 130)}</div><h2 class="q">🏮 ${esc(t('retoT'))}</h2><p class="lc-by">${esc(npcName)}</p><p class="tip">${esc(t('retoIntro'))}</p></div>`
+        : `<div class="intro lesson-card"><div class="lc-npc">${npcSVG(item.npc, 120)}</div><p class="lc-by">${esc(npcName)}</p><p class="lc-txt">${esc(L(item.card))}</p></div>`;
+      setReady(true); go.textContent = t(item.reto ? 'start' : 'cont'); go.onclick = next; return;
+    }
     if (T === 'introKana') {
       seen(item.id);
       ex.innerHTML = `<div class="intro">${head('newKana')}<button class="kana-hero" data-say="${esc(it.jp)}">${esc(it.jp)}</button>
@@ -227,7 +271,7 @@ export async function runLesson({ mode, unitId, li = 0 }, onExit) {
     }
     if (T === 'tiles') return tilesEx(item, it);
     if (T === 'match') return matchEx(item);
-    if (T === 'speak') return speakEx(item, it);
+    if (T === 'speak' || T === 'speakMean' || T === 'speakReply') return speakEx(item, it);
     if (T === 'type') return typeEx(item, it);
     if (T === 'dialog') return dialogEx(item);
     next();
@@ -300,13 +344,13 @@ export async function runLesson({ mode, unitId, li = 0 }, onExit) {
   // Frase resuelta con ayuda: cuenta, pero da menos XP y se repite al final de la lección.
   function finishHelped(item) {
     cbar.className = 'cbar help';
-    fb.innerHTML = `<b>${esc(t('helpedOk'))}</b><div>${esc(t(item.retry ? 'helpedAgain' : 'helpedNote'))}</div>`;
+    fb.innerHTML = `<b>${esc(t('helpedOk'))}</b><div>${esc(t(mode === 'reto' ? 'helpedReto' : item.retry ? 'helpedAgain' : 'helpedNote'))}</div>`;
     sfx('ok'); buzz('ok');
     go.disabled = false; go.textContent = t('cont'); go.onclick = next;
     if (item.id) grade(item.id, false);
     helpPen.set(item.id, true); usedHelp = true;
     if (mode === 'exam') wrong++; else right++;
-    if (mode !== 'exam' && !item.retry) queue.push({ ...item, retry: true, wasHelped: true });
+    if (!noRetry && !item.retry) queue.push({ ...item, retry: true, wasHelped: true });
   }
 
   // Romaji de cada palabra (para las fichas), sacado de las frases ya vistas.
@@ -356,37 +400,64 @@ export async function runLesson({ mode, unitId, li = 0 }, onExit) {
     });
   }
 
+  // Hablar en voz alta. Tres variantes: speak (leyendo), speakMean (de memoria) y speakReply (contestar al personaje).
+  // Que el micro no te pille no cuenta como fallo: siempre se puede contestar eligiendo.
   function speakEx(item, it) {
-    ex.innerHTML = `<h2 class="q">${esc(t('q_speak'))}</h2>${jpBlock(it, { big: true })}<div class="mean small">${esc(it.mean)}</div>
+    const T = item.type, d = item.d;
+    if (T === 'speakReply') it = get(d.ok);
+    const top = T === 'speak'
+      ? `<h2 class="q">${esc(t('q_speak'))}</h2>${jpBlock(it, { big: true })}<div class="mean small">${esc(it.mean)}</div>`
+      : T === 'speakMean'
+        ? `<h2 class="q">${esc(t('q_speakMean'))}</h2><div class="prompt">${esc(it.mean)}</div>`
+        : `<h2 class="q">${esc(t('q_speakReply'))}</h2>${dialogTop(d)}<div class="prompt sm">${esc(t('replyWith'))} <b>${esc(it.mean)}</b></div>`;
+    ex.innerHTML = `${top}<div class="peek"></div>
       <button class="mic" aria-label="mic">🎤</button><div class="mic-lbl">${esc(t('tapMic'))}</div><div class="heard"></div>
-      <div class="speak-skip"><button class="btn ghost sm" id="cant">${esc(t('cantTalk'))}</button><button class="btn ghost sm" id="skipsay">${esc(t('saySkip'))}</button></div>`;
-    say(it.jp);
+      <div class="speak-skip">${T === 'speak' ? '' : `<button class="btn ghost sm" id="peek">💡 ${esc(t('peek'))}</button>`}<button class="btn ghost sm" id="skipsay">${esc(t('sayChooseInstead'))}</button><button class="btn ghost sm" id="cant">${esc(t('cantTalk'))}</button></div>`;
+    if (T === 'speak') say(it.jp); else if (T === 'speakReply') setTimeout(() => say(d.jp), 250);
     const mic = $('.mic', ex), lbl = $('.mic-lbl', ex), heard = $('.heard', ex);
-    const targets = [it.jp, it.c?.jp].filter(Boolean).map(normJp);
-    const thr = Math.min(0.55 + level() * 0.015, 0.82); // permisivo al principio
-    let tries = 0;
+    const targets = [it.jp, it.c?.jp].filter(Boolean);
+    const cap = mode === 'reto' ? 0.65 : 0.82;
+    const thr = Math.min(0.55 + level() * 0.015, cap); // permisivo al principio
+    let tries = 0, peeked = false, over = false;
+    // Pista: primero la primera palabra; si se vuelve a pulsar, la frase para leerla.
+    const words = tokens(it.jp), ros = it.ro.split(/\s+/);
+    if ($('#peek', ex)) $('#peek', ex).onclick = () => {
+      if (!peeked && words.length > 1) $('.peek', ex).innerHTML = `<div class="jp-block"><div><div class="jp">${esc(words[0])} …</div><div class="ro">${esc(ros[0])} …</div></div></div>`;
+      else { $('.peek', ex).innerHTML = jpBlock(it); say(it.jp); $('#peek', ex).remove(); }
+      peeked = true;
+    };
+    const graded = { ...item, id: it.id };
+    const asChoice = () => { over = true; stopListening(); ex.innerHTML = ''; render({ ...silent(item) }); };
     mic.onclick = async () => {
+      if (over || mic.classList.contains('on')) return;
       mic.classList.add('on'); lbl.textContent = t('listening'); heard.textContent = '';
       try {
         const res = await listen();
+        if (over || !mic.isConnected) return;
         mic.classList.remove('on'); lbl.textContent = t('tapMic');
         let best = 0, bestTxt = res[0] || '';
-        for (const r of res) { const n = normJp(asrToKana(r)); for (const tg of targets) { const s = n.includes(tg) ? 1 : similarity(n, tg); if (s > best) { best = s; bestTxt = r; } } }
+        for (const r of res) { const s = speechScore(r, targets); if (s > best) { best = s; bestTxt = r; } }
         heard.innerHTML = `${esc(t('heard'))} <b>${esc(bestTxt || '…')}</b>`;
         tries++;
-        if (best >= thr) { S.stats.spoken++; finishEx(true, '', item); fb.innerHTML += `<div>${esc(t('sayOk'))}</div>`; }
-        else if (tries >= 3) finishEx(false, `<span class="ans-jp">${esc(it.jp)}</span> <span class="ans-ro">${esc(it.ro)}</span>`, { ...item, noRequeue: true });
-        else { sfx('bad'); heard.innerHTML += `<div class="retry">${esc(t('sayRetry'))}</div>`; }
+        if (best >= thr) {
+          over = true; S.stats.spoken++; $$('.speak-skip button', ex).forEach((b) => (b.disabled = true));
+          if (T !== 'speak') $('.peek', ex).innerHTML = jpBlock(it);
+          finishEx(true, '', graded); fb.innerHTML += `<div>${esc(t('sayOk'))}</div>`;
+        } else {
+          sfx('bad');
+          heard.innerHTML += `<div class="retry">${esc(t(tries >= 2 ? 'sayStuck' : 'sayRetry'))}</div>`;
+          if (tries >= 2) $('#skipsay', ex).classList.add('glow');
+        }
       } catch (e) {
+        if (over || !mic.isConnected) return;
         mic.classList.remove('on'); lbl.textContent = t('tapMic');
         if (e.message === 'denied') toast(t('micDenied'));
         else if (!(await srAvailable())) toast(t('micMissing'));
         else heard.innerHTML = `<div class="retry">${esc(t('sayRetry'))}</div>`;
       }
     };
-    const skip = () => { stopListening(); next(); };
-    $('#cant', ex).onclick = () => { S.settings.speakOffUntil = Date.now() + 3600e3; save(); toast(t('speakOffUntil')); for (let i = queue.length - 1; i >= 0; i--) if (queue[i].type === 'speak') queue[i].type = 'listen'; skip(); };
-    $('#skipsay', ex).onclick = () => skip();
+    $('#cant', ex).onclick = () => { S.settings.speakOffUntil = Date.now() + 3600e3; save(); toast(t('speakOffUntil')); queue.forEach((e, i) => (queue[i] = silent(e))); asChoice(); };
+    $('#skipsay', ex).onclick = asChoice;
     setReady(false);
   }
 
@@ -414,12 +485,14 @@ export async function runLesson({ mode, unitId, li = 0 }, onExit) {
     };
   }
 
+  const dialogTop = (d) => `<div class="dialog">${npcSVG(d.npc, 84)}
+      <div class="bubble"><button class="spk" data-say="${esc(d.jp)}">🔊</button><div><div class="jp">${esc(d.jp)}</div><div class="ro">${esc(d.ro)}</div><div class="mean small">${esc(L({ es: d.es, en: d.en }))}</div></div></div></div>`;
+
   function dialogEx(item) {
     const d = item.d;
     const ok = get(d.ok);
     const opts = shuffle([ok, ...d.wrong.map(get)]);
-    ex.innerHTML = `<h2 class="q">${esc(t('q_dialog'))}</h2><div class="dialog">${npcSVG(d.npc, 84)}
-      <div class="bubble"><button class="spk" data-say="${esc(d.jp)}">🔊</button><div><div class="jp">${esc(d.jp)}</div><div class="ro">${esc(d.ro)}</div><div class="mean small">${esc(L({ es: d.es, en: d.en }))}</div></div></div></div>
+    ex.innerHTML = `<h2 class="q">${esc(t('q_dialog'))}</h2>${dialogTop(d)}
       <div class="opts">${opts.map((o) => opt(o.jp, o.id, showRomaji(o.jp) ? o.ro : '', 'jpopt')).join('')}</div>`;
     setTimeout(() => say(d.jp), 250);
     let sel = null;
@@ -433,7 +506,7 @@ export async function runLesson({ mode, unitId, li = 0 }, onExit) {
     const acc = answered ? right / answered : 1;
     const perfect = wrong === 0 && !usedHelp;
     const pen = 2 * helpPen.size; // XP que se pierde por frases hechas con ayuda y no recuperadas
-    let xp = 0, passed = null;
+    let xp = 0, passed = null, first = false;
     const prevLevel = level();
     if (mode === 'lesson') {
       const st = unitState(unit.id);
@@ -448,10 +521,16 @@ export async function runLesson({ mode, unitId, li = 0 }, onExit) {
         for (const id of allLessonItems(unit)) { seen(id); if (S.items[id].lv < 2) S.items[id].lv = 2; }
         xp = 15;
       } else xp = 5;
+    } else if (mode === 'talk') { S.stats.lessons++; xp = 10; }
+    else if (mode === 'reto') {
+      passed = acc >= 0.7;
+      first = passed && !unitState(unit.id).reto;
+      if (passed) S.units[unit.id] = { ...unitState(unit.id), reto: true };
+      xp = passed ? (first ? 25 : 10) : 5;
     }
     const bonus = addXp(xp);
     save();
-    onExit({ mode, xp: xp + bonus, acc, perfect: mode !== 'exam' && perfect, passed, prevLevel, unitId: unit.id });
+    onExit({ mode, xp: xp + bonus, acc, perfect: mode !== 'exam' && mode !== 'reto' && perfect, passed, first, prevLevel, unitId: unit.id });
   }
 
   next();
